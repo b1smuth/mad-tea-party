@@ -1,0 +1,127 @@
+<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Загальний моніторинг</title><style>
+body {
+  font-family: Arial, sans-serif;
+  background:#f0f4f8;
+  margin:0;
+  padding:0;
+  color:#333;
+}
+
+h1 { text-align:center; margin:20px 0; }
+
+.legend {
+  text-align:center;
+  margin-bottom:10px;
+  font-weight:bold;
+}
+.legend span {
+  display:inline-block;
+  width:20px;
+  height:20px;
+  margin-right:5px;
+  border:1px solid #333;
+  vertical-align:middle;
+  border-radius:4px;
+}
+
+.stats {
+  display:flex;
+  justify-content:center;
+  gap:25px;
+  flex-wrap:wrap;
+  margin-bottom:20px;
+}
+.stat-box {
+  background:#ffffff;
+  padding:10px 18px;
+  border-radius:12px;
+  box-shadow:0 4px 12px rgba(0,0,0,0.08);
+  font-weight:bold;
+  font-size:15px;
+  min-width:150px;
+  text-align:center;
+}
+
+#occupiedCount { color:#e74c3c; }
+#freeCount { color:#27ae60; }
+#reanimationCount { color:#3498db; }
+
+.hospital-block {
+  border:2px solid #ccc;
+  border-radius:12px;
+  padding:20px;
+  margin:20px auto;
+  background:#e8e6e3;
+  max-width:1100px;
+}
+
+.ward-row {
+  display:flex;
+  gap:20px;
+  flex-wrap:wrap;
+  justify-content:center;
+}
+
+.room {
+  border:2px solid #d0d0d0;
+  padding:15px;
+  background:#fff;
+  border-radius:12px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:10px;
+  min-width:130px;
+  box-shadow:0 3px 8px rgba(0,0,0,0.05);
+}
+
+.room-title { font-weight:bold; font-size:15px; }
+
+.beds {
+  display:grid;
+  grid-template-columns: repeat(auto-fit, 40px);
+  justify-content:center;
+  gap:8px;
+  width:100%;
+}
+
+.bed {
+  height:40px;
+  width:40px;
+  border:2px solid #999;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:default;
+  background:#a8d5ba;
+  font-weight:bold;
+  border-radius:8px;
+  transition:0.2s;
+}
+
+.occupied { background:#f5a38a; }
+.reanimation { background:#3498db; color:white; }
+
+
+*{box-sizing:border-box} h2{text-align:center;margin:0 0 12px} .hospital-block{margin:0;background:#e8e6e3;max-width:none;padding:14px} .departments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:1500px;margin:0 auto;padding:0 16px 20px} .stats{gap:8px;margin-bottom:12px} .stat-box{min-width:0;padding:8px 12px;flex:1} .overall{max-width:850px;margin:0 auto 16px;padding:0 16px} .occupiedCount{color:#e74c3c}.freeCount{color:#27ae60}.reanimationCount{color:#3498db}.ward-row{gap:10px}.room{padding:10px;min-width:110px}.bed{width:36px;height:36px}.beds{grid-template-columns:repeat(auto-fit,36px)} .unknown{background:#ddd;color:#666}.status{text-align:center;font-size:13px;color:#555;margin:8px 0}.error{color:#a22} @media(max-width:900px){.departments{grid-template-columns:1fr}} </style></head><body><h1>Загальний моніторинг</h1><div class="legend"><span style="background:#a8d5ba"></span> Вільно <span style="background:#f5a38a;margin-left:15px"></span> Зайнято <span style="background:#3498db;margin-left:15px"></span> Реанімація <span style="background:#ddd;margin-left:15px"></span> Немає даних</div><div class="overall" id="overall"></div><main class="departments" id="departments"></main>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script><script>
+const departments = [{"name": "Хірургія", "path": "beds", "wards": {"1": 5, "2": 3, "3": 5, "4": 3, "5": 3, "8": 2, "9": 8, "10": 5, "11": 3}}, {"name": "Травматологія", "path": "traumatology/beds", "wards": {"1": 4, "2": 4, "3": 3, "4": 4, "7": 4, "8": 6}}, {"name": "Терапія", "path": "therapy/beds", "wards": {"1": 2, "2": 2, "3": 5, "4": 5, "5": 5}}, {"name": "Неврологія", "path": "neurology/beds", "wards": {"6": 5, "7": 5, "8": 5, "12": 2}}];
+const total = d => Object.values(d.wards).reduce((a,b)=>a+b,0);
+function stats(t){return `<div class="stats"><div class="stat-box">Всього<br><span class="totalCount">${t}</span></div><div class="stat-box">Зайнятих<br><span class="occupiedCount">—</span></div><div class="stat-box">Вільних<br><span class="freeCount">—</span></div><div class="stat-box">В реанімації<br><span class="reanimationCount">—</span></div></div><div class="status">Очікування даних…</div>`;}
+const overall=document.getElementById('overall'); overall.innerHTML=stats(departments.reduce((a,d)=>a+total(d),0));
+function show(el,c,msg,error=false){for(const k of ['occupied','free','reanimation'])el.querySelector('.'+k+'Count').textContent=c?c[k]:'—';const st=el.querySelector('.status');st.textContent=msg;st.classList.toggle('error',error);}
+let connected=false;
+function refresh(){const ready=departments.every(d=>d.counts);const c=ready?departments.reduce((a,d)=>{for(const k of Object.keys(a))a[k]+=d.counts[k];return a;},{occupied:0,free:0,reanimation:0}):null;show(overall,c, !connected?'Немає з’єднання з Firebase — дані можуть бути неактуальні':ready?'Дані оновлюються автоматично':'Очікування даних усіх відділень',!connected);}
+for(const d of departments){const el=document.createElement('section');el.className='hospital-block';el.innerHTML=`<h2>${d.name}</h2>${stats(total(d))}<div class="ward-row"></div>`;d.el=el;d.beds=[];for(const [room,n] of Object.entries(d.wards)){const r=document.createElement('div');r.className='room';r.innerHTML=`<div class="room-title">Палата ${room}</div><div class="beds"></div>`;for(let i=1;i<=n;i++){const b=document.createElement('div');b.className='bed unknown';b.textContent=i;b.dataset.id=`r${room}-l${i}`;r.querySelector('.beds').append(b);d.beds.push(b);}el.querySelector('.ward-row').append(r);}document.getElementById('departments').append(el);}
+try {
+firebase.initializeApp({
+  apiKey: "AIza...",
+  authDomain: "mad-tea-party-997ab.firebaseapp.com",
+  databaseURL: "https://mad-tea-party-997ab-default-rtdb.europe-west1.firebasedatabase.app/",
+  projectId: "mad-tea-party-997ab"
+});
+const db=firebase.database();
+db.ref('.info/connected').on('value',s=>{connected=s.val()===true;refresh();});
+for(const d of departments){db.ref(d.path).on('value',s=>{const data=s.val()||{};const c={occupied:0,free:0,reanimation:0};for(const b of d.beds){const state=data[b.dataset.id];b.className='bed';if(state==='occupied'||state==='reanimation'){b.classList.add(state);c[state]++;}else c.free++;}d.counts=c;show(d.el,c,'Дані отримано');refresh();},err=>{d.counts=null;for(const b of d.beds)b.className='bed unknown';show(d.el,null,'Не вдалося отримати дані Firebase',true);refresh();});}
+}catch(err){show(overall,null,'Помилка підключення до Firebase',true);for(const d of departments)show(d.el,null,'Дані недоступні',true);}
+</script></body></html>
