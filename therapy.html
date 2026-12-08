@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<title>Терапія</title>
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background:#f0f4f8;
+  margin:0;
+  padding:0;
+  color:#333;
+}
+
+h1 { text-align:center; margin:20px 0; }
+
+.legend {
+  text-align:center;
+  margin-bottom:10px;
+  font-weight:bold;
+}
+.legend span {
+  display:inline-block;
+  width:20px;
+  height:20px;
+  margin-right:5px;
+  border:1px solid #333;
+  vertical-align:middle;
+  border-radius:4px;
+}
+
+.stats {
+  display:flex;
+  justify-content:center;
+  gap:25px;
+  flex-wrap:wrap;
+  margin-bottom:20px;
+}
+.stat-box {
+  background:#ffffff;
+  padding:10px 18px;
+  border-radius:12px;
+  box-shadow:0 4px 12px rgba(0,0,0,0.08);
+  font-weight:bold;
+  font-size:15px;
+  min-width:150px;
+  text-align:center;
+}
+
+#occupiedCount { color:#e74c3c; }
+#freeCount { color:#27ae60; }
+#reanimationCount { color:#3498db; }
+
+.hospital-block {
+  border:2px solid #ccc;
+  border-radius:12px;
+  padding:20px;
+  margin:20px auto;
+  background:#e8e6e3;
+  max-width:1100px;
+}
+
+.ward-row {
+  display:flex;
+  gap:20px;
+  flex-wrap:wrap;
+  justify-content:center;
+}
+
+.room {
+  border:2px solid #d0d0d0;
+  padding:15px;
+  background:#fff;
+  border-radius:12px;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:10px;
+  min-width:130px;
+  box-shadow:0 3px 8px rgba(0,0,0,0.05);
+}
+
+.room-title { font-weight:bold; font-size:15px; }
+
+.beds {
+  display:grid;
+  grid-template-columns: repeat(auto-fit, 40px);
+  justify-content:center;
+  gap:8px;
+  width:100%;
+}
+
+.bed {
+  height:40px;
+  width:40px;
+  border:2px solid #999;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  background:#a8d5ba;
+  font-weight:bold;
+  border-radius:8px;
+  transition:0.2s;
+}
+
+.occupied { background:#f5a38a; }
+.reanimation { background:#3498db; color:white; }
+
+#confirmModal {
+  position: fixed;
+  top:0; left:0;
+  width:100%; height:100%;
+  display:none;
+  align-items:center;
+  justify-content:center;
+  background: rgba(0,0,0,0.5);
+  z-index:1000;
+}
+
+#confirmModal .modal-content {
+  background:#fff;
+  padding:25px;
+  border-radius:15px;
+  text-align:center;
+  max-width:320px;
+  width:90%;
+}
+
+#confirmModal button {
+  padding:8px 15px;
+  margin:5px;
+  border:none;
+  border-radius:8px;
+  cursor:pointer;
+  font-weight:bold;
+}
+
+.ok-btn { background:#a8d5ba; }
+.cancel-btn { background:#f5a38a; }
+.rea-btn { background:#3498db; color:white; }
+
+.rea-btn:disabled {
+  background:#ccc;
+  color:#666;
+  cursor:not-allowed;
+}
+</style>
+</head>
+<body>
+
+<h1>Терапія</h1>
+
+<div class="legend">
+  <span style="background:#a8d5ba;"></span> Вільно
+  <span style="background:#f5a38a; margin-left:15px;"></span> Зайнято
+  <span style="background:#3498db; margin-left:15px;"></span> Реанімація
+</div>
+
+<div class="stats">
+  <div class="stat-box">Всього<br><span id="totalCount">0</span></div>
+  <div class="stat-box">Зайнятих<br><span id="occupiedCount">0</span></div>
+  <div class="stat-box">Вільних<br><span id="freeCount">0</span></div>
+  <div class="stat-box">В реанімації<br><span id="reanimationCount">0</span></div>
+</div>
+
+<div class="hospital-block">
+  <div class="ward-row" id="wards"></div>
+</div>
+
+<div id="confirmModal">
+  <div class="modal-content">
+    <p id="modalText"></p>
+    <button class="ok-btn">Так</button>
+    <button class="cancel-btn">Ні</button>
+    <button class="rea-btn">До реанімації</button>
+  </div>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+
+<script>
+firebase.initializeApp({
+  apiKey: "AIza...",
+  authDomain: "mad-tea-party-997ab.firebaseapp.com",
+  databaseURL: "https://mad-tea-party-997ab-default-rtdb.europe-west1.firebasedatabase.app/",
+  projectId: "mad-tea-party-997ab"
+});
+
+const db = firebase.database();
+const MAX_REA = 6;
+
+const wardStructure = {1:2,2:2,3:5,4:5,5:5};
+const wardsDiv = document.getElementById('wards');
+const modal = document.getElementById('confirmModal');
+const modalText = document.getElementById('modalText');
+const okBtn = document.querySelector('.ok-btn');
+const cancelBtn = document.querySelector('.cancel-btn');
+const reaBtn = document.querySelector('.rea-btn');
+
+let currentBedId = null;
+let currentState = null;
+
+Object.entries(wardStructure).forEach(([roomNum, bedCount])=>{
+  const room = document.createElement('div');
+  room.className='room';
+  room.innerHTML=`<div class="room-title">Палата ${roomNum}</div>`;
+  const bedsDiv = document.createElement('div');
+  bedsDiv.className='beds';
+
+  for(let i=1;i<=bedCount;i++){
+    const bed=document.createElement('div');
+    bed.className='bed';
+    bed.innerText=i;
+    const id=`r${roomNum}-l${i}`;
+    bed.dataset.id=id;
+
+    bed.onclick=()=>{
+      currentBedId=id;
+      currentState=bed.classList.contains('reanimation')?'reanimation':
+                   bed.classList.contains('occupied')?'occupied':'free';
+
+      modalText.innerText=`Змінити стан ліжка №${i} в Палаті ${roomNum}?`;
+
+      if(currentState==='reanimation'){
+        reaBtn.innerText='З реанімації';
+        reaBtn.disabled=false;
+      }
+      else if(currentState==='occupied'){
+        reaBtn.innerText='До реанімації';
+        reaBtn.disabled=false;
+      }
+      else{
+        reaBtn.innerText='До реанімації';
+        reaBtn.disabled=true;
+      }
+
+      modal.style.display='flex';
+    };
+
+    bedsDiv.appendChild(bed);
+  }
+
+  room.appendChild(bedsDiv);
+  wardsDiv.appendChild(room);
+});
+
+db.ref('therapy/beds').on('value', snap=>{
+  const data=snap.val()||{};
+  let total=0, occupied=0, rea=0;
+
+  document.querySelectorAll('.bed').forEach(b=>{
+    const state=data[b.dataset.id];
+    total++;
+    b.classList.remove('occupied','reanimation');
+
+    if(state==='occupied'){ b.classList.add('occupied'); occupied++; }
+    if(state==='reanimation'){ b.classList.add('reanimation'); rea++; }
+  });
+
+  document.getElementById('totalCount').innerText=total;
+  document.getElementById('occupiedCount').innerText=occupied;
+  document.getElementById('freeCount').innerText=total-occupied-rea;
+  document.getElementById('reanimationCount').innerText=rea;
+});
+
+okBtn.onclick=()=>{
+  if(!currentBedId) return;
+
+  /*if(currentState==='reanimation'){
+    modal.style.display='none';
+    return;
+  }
+
+  db.ref('therapy/beds/'+currentBedId).set(
+    currentState==='occupied'?'free':'occupied'
+  );*/
+  if(currentState==='reanimation'){
+  // 🔴 З реанімації → стає ВІЛЬНИМ
+    db.ref('therapy/beds/'+currentBedId).set('free');
+  }
+  else if(currentState==='occupied'){
+    db.ref('therapy/beds/'+currentBedId).set('free');
+  }
+  else{
+    db.ref('therapy/beds/'+currentBedId).set('occupied');
+  }
+
+  modal.style.display='none';
+};
+
+cancelBtn.onclick=()=> modal.style.display='none';
+
+reaBtn.onclick=()=>{
+  if(!currentBedId || reaBtn.disabled){
+    modal.style.display='none';
+    return;
+  }
+
+  if(currentState==='reanimation'){
+    db.ref('therapy/beds/'+currentBedId).set('occupied');
+    modal.style.display='none';
+    return;
+  }
+
+  db.ref('therapy/beds').once('value', snap=>{
+    const data=snap.val()||{};
+    const reaCount=Object.values(data).filter(v=>v==='reanimation').length;
+
+    if(reaCount>=MAX_REA){
+      alert('В реанімації може бути максимум 6 ліжок!');
+      modal.style.display='none';
+      return;
+    }
+
+    db.ref('therapy/beds/'+currentBedId).set('reanimation');
+    modal.style.display='none';
+  });
+};
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
